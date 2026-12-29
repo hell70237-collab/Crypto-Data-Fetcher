@@ -1,0 +1,52 @@
+name: fetch-data
+
+on:
+  workflow_dispatch:
+    inputs:
+      datasets:
+        description: "all, or a mix of: spot, futures, metrics, dvol"
+        type: string
+        default: all
+      symbols:
+        description: "Coins, comma separated"
+        type: string
+        default: "BTC,ETH,SOL"
+      start:
+        description: "Start date (YYYY-MM-DD). Reruns only fetch what is new."
+        type: string
+        default: "2017-08-01"
+  schedule:
+    - cron: "30 3 * * *"        # every day: add yesterday's data
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fetch-data
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download data
+        run: python3 fetch_data.py --datasets "${{ inputs.datasets || 'all' }}" --symbols "${{ inputs.symbols || 'BTC,ETH,SOL' }}" --start "${{ inputs.start || '2017-08-01' }}"
+      - name: Show what we have
+        if: always()
+        run: ls -la data 2>/dev/null || echo "no data folder"
+      - name: Save data to the repo
+        if: always()
+        run: |
+          git config user.name "data-bot"
+          git config user.email "data-bot@users.noreply.github.com"
+          git add data 2>/dev/null || true
+          if ! git diff --cached --quiet; then
+            git commit -m "update data"
+            for i in 1 2 3 4 5 6; do
+              git pull --rebase && git push && exit 0
+              sleep $((RANDOM % 8 + 2))
+            done
+            exit 1
+          fi
